@@ -57,6 +57,7 @@ Na drukarce etykiet kod wypełnia całą etykietę. Przy długiej rolce taśmy c
 ## Najczęstsze problemy
 
 - **PDF otwarty z dysku się nie drukuje:** na stronie `chrome://extensions` otwórz **Szczegóły** wtyczki i włącz **Zezwalaj na dostęp do adresów URL plików**. Możesz też użyć **Otwórz plik z dysku…** w okienku wtyczki, to działa bez tego ustawienia.
+- **PDF otwarty przez stronę się nie drukuje (adres zaczyna się od `blob:`):** Chrome nie pozwala wtyczkom odczytać takiej karty. Kliknij przycisk pobierania nad PDF-em i wydrukuj plik z listy **Ostatnio pobrane**. Jeśli strona jest na liście automatycznego druku, plik wydrukuje się od razu po pobraniu.
 - **Drukarka miga na czerwono i nic nie drukuje:** rozmiar nośnika nie pasuje do załadowanej rolki. Wybierz własny rozmiar, którego używasz w systemowym oknie drukowania.
 - **Etykieta w kilku kawałkach albo obrócona i powiększona:** wybrano taśmę ciągłą zamiast naklejek wycinanych. Wybierz rozmiar odpowiadający naklejkom.
 - **Ucięte brzegi:** zwiększ *Margines wewnątrz pola etykiety* albo ustaw *Skalowanie po stronie drukarki* na *Dopasuj do strony*.

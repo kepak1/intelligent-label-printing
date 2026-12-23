@@ -59,6 +59,7 @@ On a label printer the code fills the whole label. With a long roll of continuou
 ## Common problems
 
 - **A PDF opened from your disk does not print:** in `chrome://extensions`, open the extension's **Details** and turn on **Allow access to file URLs**. Or use **Open file from disk…** in the popup, which works without it.
+- **A PDF opened by a website does not print (its address starts with `blob:`):** Chrome does not let extensions read such a tab. Click the download button above the PDF and print it from **Recently downloaded**. If the site is on your automatic printing list, it prints as soon as it is downloaded.
 - **The printer blinks red and does not print:** the media size does not match the loaded roll. Choose the custom size you use in the system print dialog.
 - **The label comes out in several pieces, or rotated and enlarged:** continuous tape was selected instead of die-cut labels. Choose the size that matches your labels.
 - **The edges are clipped:** increase *Margin inside the label area* or set *Printer-side scaling* to *Fit to page*.

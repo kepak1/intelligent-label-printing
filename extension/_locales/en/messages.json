@@ -808,7 +808,7 @@
     "description": "Settings page, advanced profile options. Hint under the checkbox."
   },
   "errFileAccess": {
-    "message": "Chrome hides the address of this tab. If this PDF is on your disk, turn on “Allow access to file URLs” for this extension, then try again. Otherwise download the PDF and use “Recently downloaded”.",
+    "message": "Chrome does not let the extension read this tab. If the PDF is a file from your disk, allow access to file URLs. If a website opened it (the address starts with “blob:”), click the download button above the PDF, then choose the file under “Recently downloaded”.",
     "description": "Error when printing a PDF opened from the disk. The quoted option is a switch in chrome://extensions: use its name in your language."
   },
   "openFileAccess": {

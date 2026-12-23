@@ -624,7 +624,7 @@
     "message": "Dla długiej rolki taśmy ciągłej. Przy naklejkach wycinanych zostaw wyłączone – kod wypełni całą etykietę. Profile A4 drukują kod w polu A7 do odcięcia."
   },
   "errFileAccess": {
-    "message": "Chrome ukrywa adres tej karty. Jeśli ten PDF jest na dysku, włącz dla wtyczki „Zezwalaj na dostęp do adresów URL plików” i spróbuj ponownie. W innym przypadku pobierz PDF i użyj listy „Ostatnio pobrane”."
+    "message": "Chrome nie pozwala wtyczce odczytać tej karty. Jeśli PDF jest plikiem z dysku, zezwól na dostęp do adresów URL plików. Jeśli otworzyła go strona (adres zaczyna się od „blob:”), kliknij przycisk pobierania nad PDF-em, a potem wybierz plik z listy „Ostatnio pobrane”."
   },
   "openFileAccess": {
     "message": "Otwórz ustawienia wtyczki w Chrome"
