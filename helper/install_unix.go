@@ -80,7 +80,7 @@ func install(o options) (string, error) {
 	for _, d := range dirs {
 		existing = append(existing, filepath.Join(d, HostName+".json"))
 	}
-	origins := mergeOrigins(existing, o.extra)
+	origins := mergeOrigins(existing, o.extra, o.remove)
 	var done []string
 	for _, d := range dirs {
 		// write only for installed browsers (their profile root exists), Chrome always

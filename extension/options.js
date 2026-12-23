@@ -1,6 +1,6 @@
-import { loadSettings, saveSettings, newProfile, PAPER_PRESETS, paperSize, profileSummary, isSheetMode } from './settings.js';
+import { loadSettings, saveSettings, newProfile, PAPER_PRESETS, paperSize, profileSummary, isSheetMode, cleanSettings, parseDomains, AUTO_MAX_LABELS } from './settings.js';
 import { getLanguages, getT, applyI18n } from './i18n.js';
-import { LINKS, MIN_HELPER_VERSION, EXPECTED_EXTENSION_ID, donateUrl, helperConfigured, versionLess } from './config.js';
+import { LINKS, MIN_HELPER_VERSION, EXTENSION_IDS, donateUrl, helperConfigured, versionLess } from './config.js';
 
 const $ = (id) => document.getElementById(id);
 let settings;
@@ -17,10 +17,25 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(async () => {
     await saveSettings(settings);
+    saveTimer = null;
     $('saved').classList.add('on');
     setTimeout(() => $('saved').classList.remove('on'), 1200);
   }, 250);
 }
+
+// The popup can switch the profile or language while this page is open. Take that
+// over, otherwise the next save here would undo it.
+chrome.storage.onChanged.addListener((changes, area) => {
+  const now = changes.settings?.newValue;
+  if (area !== 'local' || !now || !settings || saveTimer) return;
+  const languageChanged = now.language !== settings.language;
+  if (!languageChanged && now.activeProfileId === settings.activeProfileId) return;
+  if (settings.profiles.some((p) => p.id === now.activeProfileId)) settings.activeProfileId = now.activeProfileId;
+  settings.language = now.language;
+  refreshGlobal();
+  if (languageChanged) applyLanguage();
+  else renderAll();
+});
 
 // ---------- media helpers ----------
 
@@ -308,6 +323,7 @@ function refreshGlobal() {
   $('lang').value = settings.language;
   $('autoEnabled').checked = settings.autoPrint.enabled;
   $('autoDomains').value = settings.autoPrint.domains;
+  $('autoMax').value = settings.autoPrint.maxLabels;
   $('notifications').checked = settings.notifications;
 }
 
@@ -317,6 +333,11 @@ async function bindGlobal() {
   refreshGlobal();
   $('autoEnabled').onchange = (e) => { settings.autoPrint.enabled = e.target.checked; save(); };
   $('autoDomains').oninput = (e) => { settings.autoPrint.domains = e.target.value; save(); };
+  $('autoMax').onchange = (e) => {
+    settings.autoPrint.maxLabels = Math.round(Math.min(1000, Math.max(1, +e.target.value || AUTO_MAX_LABELS)));
+    e.target.value = settings.autoPrint.maxLabels;
+    save();
+  };
   $('notifications').onchange = (e) => { settings.notifications = e.target.checked; save(); };
 }
 
@@ -341,11 +362,12 @@ function exportSettings() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function parseImport(text) {
+async function parseImport(text) {
   const data = JSON.parse(text);
   const s = data?.format === FILE_FORMAT ? data.settings : null;
   if (!s || !Array.isArray(s.profiles) || !s.profiles.length) throw new Error('invalid');
-  return { exportedAt: data.exportedAt, settings: s };
+  const exported = new Date(data.exportedAt);
+  return { exportedAt: Number.isNaN(exported.getTime()) ? null : exported, language: s.language, settings: await cleanSettings(s) };
 }
 
 // Printer names differ between computers and systems ("Brother_QL_1110NWB" on
@@ -377,15 +399,15 @@ function showImportResult(lines, kind) {
 }
 
 async function finishImport(mode) {
-  const incoming = pendingImport.settings.profiles.map((p) => newProfile(p));
+  const incoming = pendingImport.settings.profiles;
   if (mode === 'replace') {
     const s = pendingImport.settings;
     settings = {
       ...settings,
-      language: s.language || settings.language,
-      autoPrint: { ...settings.autoPrint, ...(s.autoPrint || {}) },
-      notifications: s.notifications ?? settings.notifications,
-      codeLabel: { ...settings.codeLabel, ...(s.codeLabel || {}) },
+      language: pendingImport.language === s.language ? s.language : settings.language,
+      autoPrint: s.autoPrint,
+      notifications: s.notifications,
+      codeLabel: s.codeLabel,
       profiles: incoming,
       activeProfileId: incoming.some((p) => p.id === s.activeProfileId) ? s.activeProfileId : incoming[0].id,
     };
@@ -421,15 +443,19 @@ function bindBackup() {
     if (!file) return;
     $('importResult').hidden = true;
     try {
-      pendingImport = parseImport(await file.text());
+      pendingImport = await parseImport(await file.text());
     } catch {
       pendingImport = null;
       $('importBox').hidden = true;
       return showImportResult([t('importInvalid')], 'err');
     }
     const names = pendingImport.settings.profiles.map((p) => p.name).join(', ');
-    const date = pendingImport.exportedAt ? new Date(pendingImport.exportedAt).toLocaleString(t.locale) : '?';
+    const date = pendingImport.exportedAt ? pendingImport.exportedAt.toLocaleString(t.locale) : '?';
     $('importText').textContent = t('importFound', { n: pendingImport.settings.profiles.length, names, date });
+    // a file can switch automatic printing on - say so before anything is replaced
+    const auto = pendingImport.settings.autoPrint;
+    $('importAuto').hidden = !auto.enabled;
+    $('importAuto').textContent = auto.enabled ? t('importAutoPrint', { domains: parseDomains(auto.domains).join(', ') || '-' }) : '';
     $('importBox').hidden = false;
   };
   $('importReplace').onclick = () => finishImport('replace');
@@ -505,7 +531,7 @@ function renderHostStatus() {
 function renderHostProblem() {
   const box = $('hostProblem');
   const err = hostInfo && !hostInfo.ok ? String(hostInfo.error || '') : '';
-  const mismatch = chrome.runtime.id !== EXPECTED_EXTENSION_ID;
+  const mismatch = !EXTENSION_IDS.includes(chrome.runtime.id);
   box.hidden = !err;
   if (!err) return;
   let hint = '';
@@ -517,7 +543,7 @@ function renderHostProblem() {
   $('idMismatch').hidden = !mismatch;
   if (mismatch) {
     const id = chrome.runtime.id;
-    $('idMismatchText').textContent = t('idMismatch', { id, expected: EXPECTED_EXTENSION_ID });
+    $('idMismatchText').textContent = t('idMismatch', { id, expected: EXTENSION_IDS.join(', ') });
     $('idMismatchCmd').textContent = detectOS() === 'windows'
       ? `& "$env:LOCALAPPDATA\\IntelligentLabelPrinting\\ilp-host.exe" install --extension-id ${id}` // PowerShell
       : `sudo "/Library/Application Support/IntelligentLabelPrinting/ilp-host" install --system --extension-id ${id}`;

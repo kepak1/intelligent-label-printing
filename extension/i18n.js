@@ -51,7 +51,8 @@ export async function detectLanguage() {
 // chosen by vars.n.
 export async function getT(lang) {
   const [base, own] = await Promise.all([loadMessages(DEFAULT), lang === DEFAULT ? null : loadMessages(lang)]);
-  const rules = new Intl.PluralRules(bcp47(lang));
+  let rules;
+  try { rules = new Intl.PluralRules(bcp47(lang)); } catch { rules = new Intl.PluralRules(DEFAULT); }
   const baseRules = new Intl.PluralRules(DEFAULT);
 
   const lookup = (key, vars) => {

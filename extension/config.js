@@ -13,11 +13,13 @@ export const LINKS = {
   donatePl: '', // optional separate page for the Polish UI, e.g. buycoffee.to
 };
 
-// The extension ID the helper allows by default (derived from "key" in manifest.json).
-export const EXPECTED_EXTENSION_ID = 'fcfpnegfonhlplflgmjapjgkdcpdfkma';
+// Extension IDs the helper allows by default, one per store that assigns its own
+// (keep in sync with allowedOrigins in helper/main.go). The first one comes from
+// "key" in manifest.json and is also the Chrome Web Store ID.
+export const EXTENSION_IDS = ['fcfpnegfonhlplflgmjapjgkdcpdfkma'];
 
-// Oldest helper version this extension works with.
-export const MIN_HELPER_VERSION = '2.0.0';
+// Older helpers still print, but the settings page asks to update them (2.2.0 has security fixes).
+export const MIN_HELPER_VERSION = '2.2.0';
 
 export function donateUrl(language) {
   return (language === 'pl' && LINKS.donatePl) || LINKS.donate || LINKS.donatePl || '';

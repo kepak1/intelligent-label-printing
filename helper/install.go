@@ -40,8 +40,9 @@ func readManifest(file string) (*manifestFile, error) {
 }
 
 // mergeOrigins keeps the built-in IDs, IDs added earlier (found in existing
-// manifests) and the newly requested ones, without duplicates.
-func mergeOrigins(existingManifests []string, extra []string) []string {
+// manifests) and the newly requested ones, without duplicates. IDs in `remove`
+// are left out; the built-in ones always stay.
+func mergeOrigins(existingManifests []string, extra, remove []string) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(o string) {
@@ -52,6 +53,9 @@ func mergeOrigins(existingManifests []string, extra []string) []string {
 	}
 	for _, o := range allowedOrigins {
 		add(o)
+	}
+	for _, o := range remove {
+		seen[o] = true
 	}
 	for _, f := range existingManifests {
 		if m, err := readManifest(f); err == nil {

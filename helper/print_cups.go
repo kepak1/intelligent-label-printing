@@ -26,8 +26,28 @@ const ptToMM = 25.4 / 72
 
 func mm(pt float64) float64 { return math.Round(pt*ptToMM*10) / 10 }
 
+// systemTool prefers the system's own program, so a different one placed earlier
+// in PATH is not picked up.
+func systemTool(name string) string {
+	for _, dir := range []string{"/usr/bin", "/bin"} {
+		if p := filepath.Join(dir, name); isExecutable(p) {
+			return p
+		}
+	}
+	return name
+}
+
+func isExecutable(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0
+}
+
+// reMedia: one CUPS media keyword. "lp -o" splits its value at spaces and commas,
+// so anything else could smuggle in further print options.
+var reMedia = regexp.MustCompile(`^[A-Za-z0-9_.:+-]{1,64}$`)
+
 func run(name string, args ...string) (string, string, error) {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(systemTool(name), args...)
 	// prefer English output (macOS may still localise some messages)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C", "CUPS_LANG=C")
 	var out, errb strings.Builder
@@ -253,6 +273,9 @@ func printJob(req *Request) Response {
 			return Response{"ok": false, "code": "PRINTER_MISSING", "error": fmt.Sprintf("Printer %q is not installed on this computer.", req.Printer)}
 		}
 	}
+	if req.Options.Media != "" && !reMedia.MatchString(req.Options.Media) {
+		return fail("Invalid media size: %q", req.Options.Media)
+	}
 	data, err := base64.StdEncoding.DecodeString(req.Data)
 	if err != nil || len(data) == 0 {
 		return fail("No PDF data received.")
@@ -262,15 +285,20 @@ func printJob(req *Request) Response {
 		return fail("%v", err)
 	}
 	defer os.Remove(f.Name())
-	f.Write(data)
-	f.Close()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return fail("%v", err)
+	}
+	if err := f.Close(); err != nil {
+		return fail("%v", err)
+	}
 
 	args := []string{}
 	if req.Printer != "" {
 		args = append(args, "-d", req.Printer)
 	}
-	if req.Options.Copies > 1 {
-		args = append(args, "-n", strconv.Itoa(req.Options.Copies))
+	if n := jobCopies(req); n > 1 {
+		args = append(args, "-n", strconv.Itoa(n))
 	}
 	if req.Options.Media != "" {
 		args = append(args, "-o", "media="+req.Options.Media)
@@ -280,21 +308,14 @@ func printJob(req *Request) Response {
 	} else {
 		args = append(args, "-o", "print-scaling=none")
 	}
-	title := req.Title
-	if title == "" {
-		title = "Label"
-	}
-	if len(title) > 100 {
-		title = title[:100]
-	}
-	args = append(args, "-t", title, f.Name())
+	args = append(args, "-t", jobTitle(req), f.Name())
 	out, errOut, err := run("lp", args...)
 	if err != nil {
 		msg := strings.TrimSpace(errOut + out)
 		if msg == "" {
 			msg = err.Error()
 		}
-		return Response{"ok": false, "error": msg, "cmd": append([]string{"lp"}, args[:len(args)-1]...)}
+		return fail("%s", msg)
 	}
 	job := strings.TrimSpace(out)
 	if m := reJob.FindStringSubmatch(out); m != nil {

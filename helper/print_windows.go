@@ -26,6 +26,8 @@ import (
 
 const printFormat = "image"
 
+const maxPagePixels = 100_000_000 // the extension renders at most 40 million
+
 var (
 	winspool = windows.NewLazySystemDLL("winspool.drv")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
@@ -466,20 +468,20 @@ func printJob(req *Request) Response {
 		if err != nil {
 			return fail("page %d: %v", i+1, err)
 		}
+		// check the size before unpacking the pixels
+		if c, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
+			return fail("page %d: %v", i+1, err)
+		} else if int64(c.Width)*int64(c.Height) > maxPagePixels {
+			return fail("page %d is too large: %dx%d", i+1, c.Width, c.Height)
+		}
 		img, err := png.Decode(bytes.NewReader(data))
 		if err != nil {
 			return fail("page %d: %v", i+1, err)
 		}
 		pages = append(pages, img)
 	}
-	copies := req.Options.Copies
-	if copies < 1 {
-		copies = 1
-	}
-	title := req.Title
-	if title == "" {
-		title = "Label"
-	}
+	copies := jobCopies(req)
+	title := jobTitle(req)
 	err := withPrinter(req, func(hdc uintptr) error {
 		type docInfo struct {
 			Size     int32
@@ -495,15 +497,23 @@ func printJob(req *Request) Response {
 		}
 		for c := 0; c < copies; c++ {
 			for _, img := range pages {
-				pStartPage.Call(hdc)
+				if r, _, err := pStartPage.Call(hdc); int32(r) <= 0 {
+					pAbortDoc.Call(hdc)
+					return fmt.Errorf("StartPage: %v", err)
+				}
 				if err := drawPage(hdc, img, req.Options.Scaling == "fit"); err != nil {
 					pAbortDoc.Call(hdc)
 					return err
 				}
-				pEndPage.Call(hdc)
+				if r, _, err := pEndPage.Call(hdc); int32(r) <= 0 {
+					pAbortDoc.Call(hdc)
+					return fmt.Errorf("EndPage: %v", err)
+				}
 			}
 		}
-		pEndDoc.Call(hdc)
+		if r, _, err := pEndDoc.Call(hdc); int32(r) <= 0 {
+			return fmt.Errorf("EndDoc: %v", err)
+		}
 		return nil
 	})
 	if err != nil {

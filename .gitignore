@@ -6,3 +6,4 @@ dist/
 # Chrome Web Store materials, blog posts and other local-only files
 store/
 plans/
+node_modules/

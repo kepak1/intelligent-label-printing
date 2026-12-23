@@ -82,7 +82,85 @@ function removeDashedLines(ink, W, H, pxPerMm) {
   for (const p of clear) ink[p] = 0;
 }
 
-function findBlocks(imageData, pxPerMm, { threshold, gap }) {
+// Removes cut lines made of long dashes (and icons such as scissors on them)
+// from the cell grid. Dashes are thin pieces lying one after another on the
+// same line; barcode bars are not affected, as they stand side by side.
+function removeCutLines(grid, gw, gh, cellMm) {
+  const maxThick = Math.max(1, Math.round(2 / cellMm)); // ≤ 2 mm thick
+  const minLen = Math.max(2, Math.round(3 / cellMm)); // ≥ 3 mm long
+  const align = Math.max(1, Math.round(1.5 / cellMm));
+  const seen = new Uint8Array(grid.length);
+  const pieces = [];
+  for (let i = 0; i < grid.length; i++) {
+    if (!grid[i] || seen[i]) continue;
+    const cells = [];
+    const stack = [i];
+    seen[i] = 1;
+    let x0 = gw, x1 = -1, y0 = gh, y1 = -1;
+    while (stack.length) {
+      const c = stack.pop();
+      cells.push(c);
+      const cx = c % gw, cy = (c / gw) | 0;
+      if (cx < x0) x0 = cx;
+      if (cx > x1) x1 = cx;
+      if (cy < y0) y0 = cy;
+      if (cy > y1) y1 = cy;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) continue;
+          const n = ny * gw + nx;
+          if (grid[n] && !seen[n]) { seen[n] = 1; stack.push(n); }
+        }
+      }
+    }
+    pieces.push({ cells, x0, x1, y0, y1, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  }
+
+  const clear = (p) => { for (const c of p.cells) grid[c] = 0; };
+  const lines = [];
+  for (const vertical of [true, false]) {
+    const thin = pieces.filter((p) => (vertical
+      ? p.w <= maxThick && p.h >= minLen
+      : p.h <= maxThick && p.w >= minLen));
+    const centre = (p) => (vertical ? (p.x0 + p.x1) / 2 : (p.y0 + p.y1) / 2);
+    thin.sort((a, b) => centre(a) - centre(b));
+    // group pieces lying on the same line
+    let group = [];
+    const flush = () => {
+      if (group.length >= 3) {
+        const from = Math.min(...group.map((p) => (vertical ? p.y0 : p.x0)));
+        const to = Math.max(...group.map((p) => (vertical ? p.y1 : p.x1)));
+        if (to - from + 1 >= (vertical ? gh : gw) * 0.25) {
+          group.forEach(clear);
+          lines.push({ vertical, at: centre(group[0]), from, to });
+        }
+      }
+      group = [];
+    };
+    for (const p of thin) {
+      if (group.length && Math.abs(centre(p) - centre(group[0])) > align) flush();
+      group.push(p);
+    }
+    flush();
+  }
+
+  // small icons sitting on a removed cut line (scissors)
+  const iconMax = Math.round(15 / cellMm);
+  const band = Math.round(2 / cellMm);
+  for (const p of pieces) {
+    if (p.w > iconMax || p.h > iconMax) continue;
+    for (const l of lines) {
+      const crosses = l.vertical
+        ? p.x0 - band <= l.at && p.x1 + band >= l.at
+        : p.y0 - band <= l.at && p.y1 + band >= l.at;
+      if (crosses) { clear(p); break; }
+    }
+  }
+}
+
+// Exported for tests.
+export function findBlocks(imageData, pxPerMm, { threshold, gap }) {
   const { width: W, height: H, data } = imageData;
   const ink = new Uint8Array(W * H);
   for (let p = 0, i = 0; p < ink.length; p++, i += 4) {
@@ -100,6 +178,7 @@ function findBlocks(imageData, pxPerMm, { threshold, gap }) {
       if (ink[y * W + x]) grid[gy + ((x / cell) | 0)] = 1;
     }
   }
+  removeCutLines(grid, gw, gh, cell / pxPerMm);
 
   // Join cells closer than `gap` (in cells) – BFS with a window.
   const reach = Math.max(1, Math.round(gap / (cell / pxPerMm)));

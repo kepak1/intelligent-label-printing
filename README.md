@@ -77,7 +77,7 @@ Many label printers, the Brother QL among them, print reliably only with the cus
 - **Popup**: choose a profile, then click **Print PDF from this tab**, or click **Print** next to one of the recently downloaded PDFs.
 - **Right-click** a PDF link or a page: *Intelligent label printing → Print: <profile>*.
 - **Shortcut** `Alt+Shift+P`: prints the PDF in the current tab with the active profile.
-- **Automatic printing** (optional): PDFs downloaded from the listed domains print by themselves.
+- **Automatic printing** (optional): PDFs downloaded from the listed domains print by themselves. A safety limit (50 labels a minute by default) stops a site from starting endless print jobs.
 - **Preview**: shows the cropping result (sizes, scale, rotation) and lets you compare profiles before printing.
 
 ### Printing a shipping code or any text
@@ -100,7 +100,7 @@ Printer names are matched ignoring punctuation, so `Brother_QL_1110NWB` (macOS) 
 - **The edges are clipped.** Increase *Margin inside the label area*, or set *Printer-side scaling* to *Fit to page*.
 - **"No print helper".** The settings page shows Chrome's exact error and a hint:
   - *not found*: the helper isn't registered. Run the installer again and close Chrome completely before reopening it.
-  - *forbidden*: the extension has a different ID than the helper expects. Load `extension-unpacked.zip`, or allow the ID with the command shown on the page (`ilp-host install --extension-id <ID>`).
+  - *forbidden*: the extension has a different ID than the helper expects. Load `extension-unpacked.zip`, or allow the ID with the command shown on the page (`ilp-host install --extension-id <ID>`). `--remove-extension-id <ID>` takes it off the list again.
   - *exited / failed to start*: the helper was blocked or crashed. Check your antivirus.
 - **Check the helper registration**: on Windows, double-click the helper again, or run `ilp-host status` (macOS: `"/Library/Application Support/IntelligentLabelPrinting/ilp-host" status --system`).
 - **Windows: wrong size or blank page.** Choose the matching paper in *Media size in the driver*. Many label printer drivers on Windows only accept their own paper sizes or a form created in *Print server properties*.
@@ -122,7 +122,8 @@ helper/           Native Messaging helper in Go (one binary, no dependencies)
   build.sh        builds everything into dist/
 keys/             the extension's private key – keep it safe, never publish it
 docs/guide/       short user guide, one file per language
-scripts/          check-i18n.mjs – translation check (also runs on Pull Requests)
+scripts/          check-i18n.mjs: translation check, vendor.mjs: updates the bundled libraries
+tests/            tests the extension in headless Chrome (npm test)
 test-pdfs/        sample labels for testing
 ```
 
@@ -144,13 +145,16 @@ The build writes these files to `dist/`:
 | `LabelPrintingHelper-Windows-arm64.exe` | Windows helper for ARM |
 | `extension-unpacked.zip` | the extension for **Load unpacked**. It keeps the extension ID the helper expects. |
 | `extension-chrome-web-store.zip` | package for Chrome Web Store updates. It is built locally and not attached to GitHub releases. Don't load it unpacked: without the key, Chrome gives it a different ID and the helper refuses it. |
-| `extension-webstore-first-upload.zip` | package for the **first** Web Store upload. It contains `key.pem`, so the store keeps the same extension ID the helper expects. Never share it. |
+| `SHA256SUMS` | checksums of the files attached to a release |
 
 Release checklist:
 1. Bump `Version` in `helper/main.go`, `MIN_HELPER_VERSION` in `extension/config.js` (if the extension needs the new helper), and `version` in `extension/manifest.json`.
-2. Run `helper/build.sh`.
-3. Upload the installers to a GitHub release. The download buttons in the settings point to `releases/latest/download/<file name>`, which is set in `extension/config.js`.
+2. Run `npm ci --ignore-scripts && npm run check && npm test`, `go test ./...` in `helper/`, then `helper/build.sh`.
+3. Push a tag with the version (e.g. `v2.2.0`). GitHub Actions runs the checks, builds the files and publishes the release. The download buttons in the settings point to `releases/latest/download/<file name>`, which is set in `extension/config.js`.
 4. Upload `extension-chrome-web-store.zip` to the Chrome Web Store.
+
+## Security
+How to report a problem and how to check a download: [SECURITY.md](SECURITY.md).
 
 ## Donations
 The **☕ Support the project** button in the settings opens the page set in `extension/config.js`:

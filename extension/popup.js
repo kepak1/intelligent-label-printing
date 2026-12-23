@@ -35,7 +35,11 @@ async function run(source, action = 'print') {
   setStatus(t(action === 'print' ? 'statusPrinting' : 'statusPreparing'));
   try {
     const r = await chrome.runtime.sendMessage({ type: 'run', source, action });
-    if (!r?.ok) return setStatus(r?.error || t('unknownError'), 'err');
+    if (!r?.ok) {
+      setStatus(r?.error || t('unknownError'), 'err');
+      if (r?.code === 'errFileAccess') addFileAccessButton();
+      return;
+    }
     if (action === 'preview') return window.close();
     if (r.fallback) setStatus(r.fallback, 'info');
     else setStatus(t('statusSent', { labels: t('labels', { n: r.info.labels }), printer: r.printer }) + (r.job ? ` (${r.job})` : ''), 'ok');
@@ -55,6 +59,16 @@ function timeAgo(iso) {
   if (s < 3600) return t('minAgo', { n: Math.round(s / 60) });
   if (s < 86400) return t('hoursAgo', { n: Math.round(s / 3600) });
   return new Date(iso).toLocaleDateString(t.locale);
+}
+
+// Opens this extension's page in chrome://extensions, where file access is turned on.
+function addFileAccessButton() {
+  const b = document.createElement('button');
+  b.className = 'small';
+  b.style.cssText = 'display:block;margin-top:8px';
+  b.textContent = t('openFileAccess');
+  b.onclick = () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` });
+  $('status').append(b);
 }
 
 // Shipping code: print the typed text as a label (only when enabled in the settings).

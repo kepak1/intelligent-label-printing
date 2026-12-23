@@ -44,7 +44,7 @@ Tips:
 | A file you just downloaded | Extension popup → **Print** next to the file |
 | A file on your disk | **Open file from disk…** or drag the file onto the preview page |
 
-**Preview** shows the result before printing. **Automatic printing** (in the settings) prints PDFs downloaded from the sites you list.
+**Preview** shows the result before printing. **Automatic printing** (in the settings) prints PDFs downloaded from the sites you list, up to 50 labels a minute (you can change this limit).
 
 ## Printing a shipping code
 
@@ -58,6 +58,7 @@ On a label printer the code fills the whole label. With a long roll of continuou
 
 ## Common problems
 
+- **A PDF opened from your disk does not print:** in `chrome://extensions`, open the extension's **Details** and turn on **Allow access to file URLs**. Or use **Open file from disk…** in the popup, which works without it.
 - **The printer blinks red and does not print:** the media size does not match the loaded roll. Choose the custom size you use in the system print dialog.
 - **The label comes out in several pieces, or rotated and enlarged:** continuous tape was selected instead of die-cut labels. Choose the size that matches your labels.
 - **The edges are clipped:** increase *Margin inside the label area* or set *Printer-side scaling* to *Fit to page*.

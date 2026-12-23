@@ -38,7 +38,7 @@ function readJson(file) {
 const PLURAL = /_(zero|one|two|few|many|other)$/;
 const baseKey = (k) => k.replace(PLURAL, '');
 const placeholders = (s) => new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]));
-const tags = (s) => [...s.matchAll(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi)].map((m) => m[0].replace(/\s.*?>$/, '>').toLowerCase()).sort().join(' ');
+const tags = (s) => [...s.matchAll(/<\/?([a-z][a-z0-9]*)\b[^>]*>/gi)].map((m) => m[0].toLowerCase()).sort().join(' ');
 
 // ---- languages.json <-> folders <-> guides
 const languages = readJson(LANGS_FILE) || {};
@@ -92,7 +92,8 @@ for (const code of folders.sort()) {
     for (const p of placeholders(ref)) {
       if (!placeholders(text).has(p)) report('warning', file, `"${key}": {${p}} from the English text is missing`);
     }
-    if (tags(text) !== tags(ref)) report('error', file, `"${key}": HTML tags must match the English text (${tags(ref) || 'none'})`);
+    // whole tags are compared, so a translation cannot add attributes (style, onclick, href…)
+    if (tags(text) !== tags(ref) || text.split('<').length !== ref.split('<').length) report('error', file, `"${key}": HTML tags must match the English text (${tags(ref) || 'none'})`);
   }
 
   if (msgs.extName && msgs.extName.message.length > 75) report('error', file, `extName is longer than 75 characters`);

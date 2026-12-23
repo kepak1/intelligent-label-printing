@@ -7,6 +7,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -17,15 +18,21 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
-	Version  = "2.1.0"
+	Version  = "2.2.0"
 	HostName = "com.intelligent_label_printing.host"
 	maxChunk = 600 * 1024 // file bytes per message (helper -> Chrome is limited to 1 MB)
+
+	// Generous limits: far above real label jobs, low enough to stop runaway ones.
+	maxMessage = 256 << 20 // bytes in one request
+	maxFile    = 200 << 20 // bytes in a PDF read from disk
+	maxCopies  = 100
 )
 
-// Extension IDs allowed to talk to the helper.
+// Extension IDs allowed to talk to the helper (one per store that assigns its own).
 var allowedOrigins = []string{
 	"chrome-extension://fcfpnegfonhlplflgmjapjgkdcpdfkma/",
 }
@@ -78,6 +85,9 @@ type Request struct {
 	Options PrintOptions `json:"options"`
 	Path    string       `json:"path"`
 	Offset  int64        `json:"offset"`
+	// Network: the path may be on a network share. The extension sets it only for
+	// files the user opened or downloaded, never for links found on a web page.
+	Network bool `json:"network"`
 }
 
 type Response map[string]any
@@ -106,6 +116,48 @@ func handle(req *Request) Response {
 	return fail("Unknown command: %s", req.Cmd)
 }
 
+// isNetworkPath reports UNC paths (//server/share, \\server\share). Opening one on
+// Windows connects to that server and may send it the user's credentials.
+func isNetworkPath(path string) bool {
+	p := strings.ReplaceAll(path, `\`, "/")
+	return strings.HasPrefix(p, "//")
+}
+
+// isDevicePath reports Windows device paths (\\.\pipe\x, \\?\C:\x, \??\x).
+func isDevicePath(path string) bool {
+	p := strings.ReplaceAll(path, `\`, "/")
+	return strings.HasPrefix(p, "//./") || strings.HasPrefix(p, "//?/") || strings.HasPrefix(p, "/??/")
+}
+
+// truncate shortens s to at most n bytes without cutting a character in half,
+// and drops control characters (job titles come from file names).
+func truncate(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+func jobTitle(req *Request) string {
+	if t := truncate(req.Title, 100); t != "" {
+		return t
+	}
+	return "Label"
+}
+
+func jobCopies(req *Request) int {
+	return min(max(req.Options.Copies, 1), maxCopies)
+}
+
 func readFile(req *Request) Response {
 	path := req.Path
 	// "/C:/Users/…" (from a file:// URL) is not a valid Windows path
@@ -119,14 +171,32 @@ func readFile(req *Request) Response {
 	if !strings.HasSuffix(strings.ToLower(path), ".pdf") {
 		return fail("The helper only reads .pdf files.")
 	}
+	if isDevicePath(path) || (isNetworkPath(path) && !req.Network) {
+		return fail("The helper does not open this kind of path: %s", path)
+	}
+	// look before opening: pipes and devices could block or misbehave
+	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
+		return fail("File not found: %s", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return fail("File not found: %s", path)
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || st.IsDir() {
+	if err != nil || !st.Mode().IsRegular() {
 		return fail("File not found: %s", path)
+	}
+	if st.Size() > maxFile {
+		return fail("The file is too large to be a label (%d MB).", st.Size()>>20)
+	}
+	if req.Offset < 0 || req.Offset > st.Size() {
+		return fail("Invalid offset.")
+	}
+	head := make([]byte, 1024)
+	hn, _ := f.ReadAt(head, 0)
+	if !bytes.Contains(head[:hn], []byte("%PDF")) {
+		return fail("This is not a PDF file: %s", path)
 	}
 	if _, err := f.Seek(req.Offset, io.SeekStart); err != nil {
 		return fail("%v", err)
@@ -147,6 +217,10 @@ func serve() {
 	if err := binary.Read(os.Stdin, binary.LittleEndian, &length); err != nil {
 		return
 	}
+	if length > maxMessage {
+		reply(fail("The request is too large."))
+		return
+	}
 	body := make([]byte, length)
 	if _, err := io.ReadFull(os.Stdin, body); err != nil {
 		return
@@ -165,6 +239,10 @@ func serve() {
 			resp = handle(&req)
 		}()
 	}
+	reply(resp)
+}
+
+func reply(resp Response) {
 	out, _ := json.Marshal(resp)
 	binary.Write(os.Stdout, binary.LittleEndian, uint32(len(out)))
 	os.Stdout.Write(out)
@@ -173,10 +251,11 @@ func serve() {
 func usage() {
 	fmt.Printf(`Intelligent label printing helper %s
 
-  ilp-host install [--system] [--extension-id ID]
+  ilp-host install [--system] [--extension-id ID] [--remove-extension-id ID]
                                 register the helper with Chrome, Edge, Brave and Chromium;
                                 --extension-id also allows an extension with another ID
-                                (e.g. one loaded unpacked); it can be repeated
+                                (e.g. one loaded unpacked); it can be repeated.
+                                --remove-extension-id ID takes such an ID off the list again
   ilp-host uninstall [--system] remove the registration
   ilp-host status [--system]    show where the helper is registered
   ilp-host printers             list printers and paper sizes (for testing)
@@ -189,6 +268,7 @@ var reExtensionID = regexp.MustCompile(`^[a-p]{32}$`)
 type options struct {
 	system bool
 	extra  []string // extra allowed origins
+	remove []string // origins to take off the list
 }
 
 func parseOptions(args []string) (options, error) {
@@ -197,13 +277,18 @@ func parseOptions(args []string) (options, error) {
 		switch a := args[i]; {
 		case a == "--system":
 			o.system = true
-		case a == "--extension-id" && i+1 < len(args):
+		case (a == "--extension-id" || a == "--remove-extension-id") && i+1 < len(args):
 			i++
 			id := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(args[i]), "chrome-extension://"), "/")
 			if !reExtensionID.MatchString(id) {
 				return o, fmt.Errorf("%q is not a valid extension ID (32 letters a-p)", args[i])
 			}
-			o.extra = append(o.extra, "chrome-extension://"+id+"/")
+			origin := "chrome-extension://" + id + "/"
+			if a == "--extension-id" {
+				o.extra = append(o.extra, origin)
+			} else {
+				o.remove = append(o.remove, origin)
+			}
 		default:
 			return o, fmt.Errorf("unknown option %q", a)
 		}

@@ -185,6 +185,7 @@
     <h2 data-i18n="autoSection"></h2>
     <label class="check"><input type="checkbox" id="autoEnabled"> <span data-i18n="autoEnabled"></span></label>
     <label class="field"><span data-i18n="autoDomains"></span><textarea id="autoDomains" rows="3"></textarea></label>
+    <label class="field" style="max-width:340px"><span data-i18n="autoMax"></span><input type="number" id="autoMax" min="1" max="1000" step="1"></label>
     <label class="check"><input type="checkbox" id="notifications"> <span data-i18n="notifications"></span></label>
   </section>
 
@@ -198,6 +199,7 @@
     </div>
     <div class="status info" id="importBox" hidden style="margin-top:12px">
       <div id="importText"></div>
+      <p class="warn" id="importAuto" hidden style="margin:10px 0 0"></p>
       <div class="bar" style="margin-top:10px">
         <button class="primary small" id="importReplace" data-i18n="importReplace"></button>
         <button class="small" id="importMerge" data-i18n="importMerge"></button>

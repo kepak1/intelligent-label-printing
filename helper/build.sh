@@ -7,6 +7,7 @@
 #   dist/ilp-host-macos                         plain macOS binary (developer install)
 #   dist/extension-unpacked.zip                 extension for "Load unpacked" (ID matches the helper)
 #   dist/extension-chrome-web-store.zip         extension for the Chrome Web Store
+#   dist/SHA256SUMS                             checksums of the release files
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(cd .. && pwd)"
@@ -43,8 +44,6 @@ GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$DIST/LabelPr
 # Extension packages.
 #  - extension-unpacked.zip: for "Load unpacked"; keeps the "key" so the ID matches the helper.
 #  - extension-chrome-web-store.zip: the store does not accept the "key" field.
-#  - extension-webstore-first-upload.zip: store package + key.pem - the FIRST upload
-#    with it keeps the same extension ID. Never publish this file.
 rm -f "$DIST"/extension-*.zip
 (cd "$ROOT/extension" && zip -qr -X "$DIST/extension-unpacked.zip" . -x '.*')
 STAGE=$(mktemp -d)
@@ -55,10 +54,9 @@ p = sys.argv[1]; m = json.load(open(p)); m.pop("key", None)
 json.dump(m, open(p, "w"), indent=2, ensure_ascii=False)
 PY
 (cd "$STAGE" && zip -qr -X "$DIST/extension-chrome-web-store.zip" . -x '.*')
-if [ -f "$ROOT/keys/extension-key.pem" ]; then
-  cp "$ROOT/keys/extension-key.pem" "$STAGE/key.pem"
-  (cd "$STAGE" && zip -qr -X "$DIST/extension-webstore-first-upload.zip" . -x '.*')
-fi
 rm -rf "$STAGE"
+
+# Checksums of the files attached to a release
+(cd "$DIST" && shasum -a 256 LabelPrintingHelper-* extension-unpacked.zip > SHA256SUMS)
 
 ls -lh "$DIST"

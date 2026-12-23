@@ -51,7 +51,7 @@ func install(o options) (string, error) {
 		return "", err
 	}
 	os.Remove(exe + ".old")
-	origins := mergeOrigins([]string{manifest}, o.extra)
+	origins := mergeOrigins([]string{manifest}, o.extra, o.remove)
 	if err := os.WriteFile(manifest, manifestJSON(exe, origins), 0o644); err != nil {
 		return "", err
 	}

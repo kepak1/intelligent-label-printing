@@ -1,7 +1,7 @@
 // Intelligent label printing – service worker: fetches the PDF, has it processed
 // (offscreen document) and prints it through the native helper (CUPS `lp`).
 
-import { loadSettings, activeProfile, paperSize, bytesToB64, b64ToBytes, looksLikePdf, cleanCode } from './settings.js';
+import { loadSettings, activeProfile, paperSize, bytesToB64, b64ToBytes, looksLikePdf, cleanCode, matchesDomain } from './settings.js';
 import { getT, errorText, I18nError } from './i18n.js';
 
 const HOST = 'com.intelligent_label_printing.host';
@@ -21,11 +21,12 @@ function native(msg) {
   });
 }
 
-async function readViaHost(path) {
+// network: allow a path on a network share (files the user opened or downloaded).
+async function readViaHost(path, network = false) {
   const parts = [];
   let offset = 0;
   for (;;) {
-    const r = await native({ cmd: 'read', path, offset });
+    const r = await native({ cmd: 'read', path, offset, network });
     if (!r.ok) throw r.noHost ? new I18nError('errHostNeededRead') : new Error(r.error);
     const chunk = b64ToBytes(r.data);
     parts.push(chunk);
@@ -56,18 +57,36 @@ function fileUrlToPath(url) {
   return /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path;
 }
 
+// A file on this computer's own disk: not a network share, in any spelling
+// (file://server/…, file:////server/…, file:///%5C%5Cserver/…).
+function isLocalFile(url) {
+  try {
+    const path = decodeURIComponent(new URL(url).pathname);
+    return !new URL(url).hostname && !path.includes('\\') && !path.startsWith('//');
+  } catch { return false; }
+}
+
+// source: { kind: 'bytes' | 'download' | 'url', …, page } where `page` is set for a
+// link or a frame: the page it was found on.
 async function getBytes(source) {
   if (source.kind === 'bytes') return { bytes: b64ToBytes(source.b64), name: source.name || 'label.pdf' };
   if (source.kind === 'download') {
     const [item] = await chrome.downloads.search({ id: source.id });
     if (!item) throw new I18nError('errDownloadMissing');
-    return { bytes: await readViaHost(item.filename), name: item.filename.split(/[\\/]/).pop() };
+    return { bytes: await readViaHost(item.filename, true), name: item.filename.split(/[\\/]/).pop() };
   }
   if (source.kind === 'url') {
     const url = source.url || '';
     if (url.startsWith('file://')) {
-      return { bytes: await readViaHost(fileUrlToPath(url)), name: nameFromUrl(url) };
+      // A web page must not make the helper open files: a link to a network share
+      // would connect to a server chosen by the page.
+      const isLink = source.page !== undefined;
+      if (isLink && !(source.page.startsWith('file://') && isLocalFile(url))) throw new I18nError('errFileLink');
+      return { bytes: await readViaHost(fileUrlToPath(url), !isLink), name: nameFromUrl(url) };
     }
+    // Chrome hides the address of a file:// tab until the user allows file access
+    // (off by default for extensions installed from the store).
+    if (!url && !(await chrome.extension.isAllowedFileSchemeAccess())) throw new I18nError('errFileAccess');
     if (!/^https?:/.test(url)) throw new I18nError('errTabUnreadable');
     // activeTab gives access to the clicked tab's site only; a PDF linked from
     // another site is downloaded by Chrome instead (with the user's login) and
@@ -105,7 +124,16 @@ async function downloadAndRead(url) {
   });
   const [item] = await chrome.downloads.search({ id });
   if (state !== 'complete' || !item) throw new I18nError('errDownloadFailed');
-  return { bytes: await readViaHost(item.filename), name: item.filename.split(/[\\/]/).pop() };
+  let bytes;
+  try {
+    bytes = await readViaHost(item.filename, true);
+  } finally {
+    // the user asked for a print, not for a file: don't leave the label (with
+    // names and addresses) behind in Downloads
+    await chrome.downloads.removeFile(id).catch((e) => console.warn(e));
+    await chrome.downloads.erase({ id });
+  }
+  return { bytes, name: item.filename.split(/[\\/]/).pop() };
 }
 
 // ---------- processing in the offscreen document ----------
@@ -206,7 +234,8 @@ function badge(text, color) {
 }
 
 // action: 'print' | 'preview' | 'process'
-async function run(source, { profileId, action = 'print' } = {}) {
+// auto: started by a download, so the number of labels is limited
+async function run(source, { profileId, action = 'print', auto = false } = {}) {
   const settings = await loadSettings();
   const t = await getT(settings.language);
   const profile = activeProfile(settings, profileId);
@@ -217,6 +246,16 @@ async function run(source, { profileId, action = 'print' } = {}) {
     const srcB64 = bytesToB64(bytes);
     const { b64, info } = await processBytes(bytes, profile);
     const job = { name, profileId: profile.id, b64, info, srcB64: srcB64.length < 6e6 ? srcB64 : null };
+
+    if (auto) {
+      const n = info.labels * profile.copies;
+      const max = settings.autoPrint.maxLabels;
+      if (!(await allowAutoPrint(n, max))) {
+        // always shown: the user is not looking and would miss that nothing was printed
+        settings.notifications = true;
+        throw new I18nError('errAutoLimit', { name, n, max });
+      }
+    }
 
     if (action === 'process') { badge(''); return { ok: true, ...job }; }
     if (action === 'preview') { await openPreview(job, false); badge(''); return { ok: true, info }; }
@@ -241,7 +280,7 @@ async function run(source, { profileId, action = 'print' } = {}) {
     const text = errorText(t, e);
     badge('!', '#dc2626');
     notify(settings, t('notifErrorTitle'), text);
-    return { ok: false, error: text };
+    return { ok: false, error: text, code: e?.key };
   }
 }
 
@@ -324,7 +363,9 @@ async function rebuildMenus() {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const url = info.linkUrl || info.frameUrl || info.pageUrl || tab?.url;
-  const source = { kind: 'url', url };
+  // the address was chosen by the page: a link, or a frame inside a web page
+  const fromPage = info.linkUrl || (info.frameUrl && info.pageUrl && !info.pageUrl.startsWith('file://'));
+  const source = { kind: 'url', url, page: fromPage ? info.pageUrl || '' : undefined };
   if (info.menuItemId === 'printCode') return runCode(info.selectionText);
   if (info.menuItemId === 'preview') run(source, { action: 'preview' });
   else if (String(info.menuItemId).startsWith('print:')) run(source, { profileId: info.menuItemId.slice(6) });
@@ -352,16 +393,27 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.commands.onCommand.addListener(async (cmd) => {
   if (cmd !== 'print-current') return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.url) run({ kind: 'url', url: tab.url });
+  run({ kind: 'url', url: tab?.url || '' }); // no address: explains why in a notification
 });
 
 // ---------- automatic printing of downloaded PDFs ----------
 
-function matchesDomain(item, domains) {
-  const list = domains.split(/[\s,;]+/).map((d) => d.trim().toLowerCase()).filter(Boolean);
-  if (!list.length) return false;
-  const hosts = [item.url, item.finalUrl, item.referrer].map((u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } });
-  return hosts.some((h) => h && list.some((d) => h === d || h.endsWith('.' + d)));
+// Labels sent by automatic printing within the last minute. A page on the list
+// could otherwise start any number of print jobs. Kept in session storage because
+// Chrome stops this worker when idle; checked one at a time so that downloads
+// finishing together cannot all slip under the limit.
+let autoQueue = Promise.resolve();
+function allowAutoPrint(labels, max) {
+  const result = autoQueue.then(async () => {
+    const now = Date.now();
+    const { recentAuto = [] } = await chrome.storage.session.get('recentAuto');
+    const recent = recentAuto.filter((r) => now - r.time < 60000);
+    if (recent.reduce((sum, r) => sum + r.labels, 0) + labels > max) return false;
+    await chrome.storage.session.set({ recentAuto: [...recent, { time: now, labels }] });
+    return true;
+  });
+  autoQueue = result.catch(() => {});
+  return result;
 }
 
 chrome.downloads.onChanged.addListener(async (delta) => {
@@ -372,7 +424,7 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   // skip downloads the extension started itself (it is already printing them)
   if (!item || item.byExtensionId === chrome.runtime.id) return;
   const isPdf = item.mime === 'application/pdf' || /\.pdf$/i.test(item.filename);
-  if (isPdf && matchesDomain(item, settings.autoPrint.domains)) run({ kind: 'download', id: item.id });
+  if (isPdf && matchesDomain(item, settings.autoPrint.domains)) run({ kind: 'download', id: item.id }, { auto: true });
 });
 
 // ---------- messages from the popup / extension pages ----------
@@ -385,7 +437,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return run(msg.source, { profileId: msg.profileId, action: msg.action });
       case 'runCode':
         return runCode(msg.text, { profileId: msg.profileId, action: msg.action });
-      case 'host':
+      case 'host': // the pages only ask about the helper and its printers
+        if (!['ping', 'printers', 'printerInfo'].includes(msg.payload?.cmd)) return { ok: false, error: 'Not allowed' };
         return native(msg.payload);
       case 'printProcessed': {
         const settings = await loadSettings();

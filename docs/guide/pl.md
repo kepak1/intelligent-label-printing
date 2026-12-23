@@ -42,7 +42,7 @@ Wskazówki:
 | Plik pobrany przed chwilą | Okienko wtyczki → **Drukuj** przy pliku |
 | Plik na dysku | **Otwórz plik z dysku…** albo przeciągnij plik na stronę podglądu |
 
-**Podgląd** pokazuje wynik przed wydrukiem. **Automatyczny druk** (w ustawieniach) drukuje PDF-y pobrane z podanych stron.
+**Podgląd** pokazuje wynik przed wydrukiem. **Automatyczny druk** (w ustawieniach) drukuje PDF-y pobrane z podanych stron, najwyżej 50 etykiet na minutę (limit można zmienić).
 
 ## Drukowanie kodu nadania
 
@@ -56,6 +56,7 @@ Na drukarce etykiet kod wypełnia całą etykietę. Przy długiej rolce taśmy c
 
 ## Najczęstsze problemy
 
+- **PDF otwarty z dysku się nie drukuje:** na stronie `chrome://extensions` otwórz **Szczegóły** wtyczki i włącz **Zezwalaj na dostęp do adresów URL plików**. Możesz też użyć **Otwórz plik z dysku…** w okienku wtyczki, to działa bez tego ustawienia.
 - **Drukarka miga na czerwono i nic nie drukuje:** rozmiar nośnika nie pasuje do załadowanej rolki. Wybierz własny rozmiar, którego używasz w systemowym oknie drukowania.
 - **Etykieta w kilku kawałkach albo obrócona i powiększona:** wybrano taśmę ciągłą zamiast naklejek wycinanych. Wybierz rozmiar odpowiadający naklejkom.
 - **Ucięte brzegi:** zwiększ *Margines wewnątrz pola etykiety* albo ustaw *Skalowanie po stronie drukarki* na *Dopasuj do strony*.

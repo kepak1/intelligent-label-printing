@@ -806,5 +806,29 @@
   "codeShortHint": {
     "message": "For a long roll of continuous tape. With die-cut labels leave it off – the code fills the whole label. A4 profiles print the code in an A7 area to cut out.",
     "description": "Settings page, advanced profile options. Hint under the checkbox."
+  },
+  "errFileAccess": {
+    "message": "Chrome hides the address of this tab. If this PDF is on your disk, turn on “Allow access to file URLs” for this extension, then try again. Otherwise download the PDF and use “Recently downloaded”.",
+    "description": "Error when printing a PDF opened from the disk. The quoted option is a switch in chrome://extensions: use its name in your language."
+  },
+  "openFileAccess": {
+    "message": "Open extension settings in Chrome",
+    "description": "Toolbar popup. Button under the file access error, opens chrome://extensions."
+  },
+  "errFileLink": {
+    "message": "For security, links to files on a disk or a network are not opened from web pages. Open the file in its own tab or use “Open file from disk…”.",
+    "description": "Error when printing a file:// link found on a web page."
+  },
+  "errAutoLimit": {
+    "message": "{name} was not printed automatically: {n} labels would exceed the limit of {max} per minute. Print it from the popup, or raise the limit in the settings.",
+    "description": "Notification. {name} = file name, {n} = labels in the file, {max} = limit from the settings."
+  },
+  "autoMax": {
+    "message": "Most labels printed automatically within a minute",
+    "description": "Settings page. Number field, a safety limit."
+  },
+  "importAutoPrint": {
+    "message": "Careful: this file turns on automatic printing for: {domains}. This applies if you choose “Replace all settings”.",
+    "description": "Settings page. Warning shown before importing settings. {domains} = list of sites."
   }
 }

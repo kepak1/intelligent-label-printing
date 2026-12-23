@@ -622,5 +622,23 @@
   },
   "codeShortHint": {
     "message": "Dla długiej rolki taśmy ciągłej. Przy naklejkach wycinanych zostaw wyłączone – kod wypełni całą etykietę. Profile A4 drukują kod w polu A7 do odcięcia."
+  },
+  "errFileAccess": {
+    "message": "Chrome ukrywa adres tej karty. Jeśli ten PDF jest na dysku, włącz dla wtyczki „Zezwalaj na dostęp do adresów URL plików” i spróbuj ponownie. W innym przypadku pobierz PDF i użyj listy „Ostatnio pobrane”."
+  },
+  "openFileAccess": {
+    "message": "Otwórz ustawienia wtyczki w Chrome"
+  },
+  "errFileLink": {
+    "message": "Ze względów bezpieczeństwa wtyczka nie otwiera ze stron linków do plików na dysku ani w sieci. Otwórz plik w osobnej karcie albo użyj „Otwórz plik z dysku…”."
+  },
+  "errAutoLimit": {
+    "message": "{name}: plik nie został wydrukowany automatycznie, bo {n} etyk. przekroczyłoby limit {max} na minutę. Wydrukuj go z okienka wtyczki albo zwiększ limit w ustawieniach."
+  },
+  "autoMax": {
+    "message": "Najwięcej etykiet drukowanych automatycznie w ciągu minuty"
+  },
+  "importAutoPrint": {
+    "message": "Uwaga: ten plik włącza automatyczny druk dla stron: {domains}. Dotyczy to opcji „Zastąp wszystkie ustawienia”."
   }
 }

@@ -1,5 +1,6 @@
 # Builds the helper installers and the extension package, and publishes them
 # as a GitHub release when a version tag (e.g. v2.0.0) is pushed.
+# Only the last job can write to the repository, and it runs no build code.
 name: Release
 
 on:
@@ -8,35 +9,58 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: checks
     runs-on: macos-latest # pkgbuild / lipo are only available on macOS
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: helper/go.mod
-          cache-dependency-path: helper/go.sum
+          cache: false
+      - name: Versions match the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          ext=$(python3 -c "import json; print(json.load(open('extension/manifest.json'))['version'])")
+          test "v$ext" = "$GITHUB_REF_NAME" || { echo "manifest.json has $ext, the tag is $GITHUB_REF_NAME"; exit 1; }
       - name: Build
         run: bash helper/build.sh
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            dist/LabelPrintingHelper-macOS.pkg
-            dist/LabelPrintingHelper-Windows-x64.exe
-            dist/LabelPrintingHelper-Windows-arm64.exe
-            dist/LabelPrintingHelper-Linux-x64
-            dist/extension-unpacked.zip
-      - name: Keep build artifacts
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
+          if-no-files-found: error
           path: |
-            dist/*
-            !dist/extension-webstore-first-upload.zip
+            dist/LabelPrintingHelper-*
+            dist/extension-unpacked.zip
+            dist/SHA256SUMS
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the build attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - run: sha256sum --check SHA256SUMS
+        working-directory: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
